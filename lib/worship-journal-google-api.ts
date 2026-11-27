@@ -148,7 +148,20 @@ export async function exportWorshipJournalSheetPdf(
 }
 
 function comparableCell(value: unknown) {
-  return typeof value === "number" ? String(value) : String(value ?? "").trim();
+  // Sheets stores line breaks as "\n" only; a CR from pasted or extracted text is not a real difference.
+  return typeof value === "number" ? String(value) : String(value ?? "").replace(/\r\n?/g, "\n").trim();
+}
+
+/** Short, human-readable description of where two cell texts first differ. */
+export function describeCellDifference(expected: unknown, actual: unknown) {
+  const want = comparableCell(expected);
+  const got = comparableCell(actual);
+  if (actual === undefined || got === "") return `값이 비어 있음 (기대: '${want.slice(0, 30)}${want.length > 30 ? "…" : ""}')`;
+  let at = 0;
+  while (at < want.length && at < got.length && want[at] === got[at]) at += 1;
+  const code = (text: string) => (at < text.length ? `U+${text.codePointAt(at)!.toString(16).toUpperCase().padStart(4, "0")}` : "끝");
+  const around = (text: string) => JSON.stringify(text.slice(Math.max(0, at - 8), at + 12));
+  return `${at + 1}번째 글자부터 다름: 기대 ${around(want)}(${code(want)}) / 실제 ${around(got)}(${code(got)}), 길이 ${want.length}/${got.length}`;
 }
 
 async function verifyWrittenValues(
@@ -176,7 +189,7 @@ async function verifyWrittenValues(
       checkedCells += 1;
       const actual = actualRows[rowIndex]?.[columnIndex];
       if (comparableCell(actual) !== comparableCell(expected)) {
-        mismatches.push(`${update.range} (${rowIndex + 1}행 ${columnIndex + 1}열)`);
+        mismatches.push(`${update.range} (${rowIndex + 1}행 ${columnIndex + 1}열: ${describeCellDifference(expected, actual)})`);
       }
     }));
   });

@@ -26,7 +26,7 @@ function loadTypeScriptModule(relativePath) {
   return loaded.exports;
 }
 
-const { publishWorshipJournalToGoogleSheet, readGoogleSheetConfig } = loadTypeScriptModule("lib/worship-journal-google-api.ts");
+const { describeCellDifference, publishWorshipJournalToGoogleSheet, readGoogleSheetConfig } = loadTypeScriptModule("lib/worship-journal-google-api.ts");
 const configureScript = path.join(projectRoot, "scripts", "worship-journal", "configure-google-service-account.js");
 if (!fs.existsSync(configureScript)) assert.fail("Google service-account setup helper is not implemented");
 const { buildUpdatedEnv } = require(configureScript);
@@ -157,6 +157,10 @@ async function run() {
     assert.deepEqual(JSON.parse(calls.at(-1).init.body).requests, [{ deleteSheet: { sheetId: 913 } }]);
   }
 
+  // A failed read-back must say what differs, not just which cell.
+  assert.match(describeCellDifference("6. 지원금 안내\n신청", "6. 지원금 안내 신청"), /10번째 글자부터 다름: .*U\+000A.*U\+0020/);
+  assert.match(describeCellDifference("6. 안내", undefined), /값이 비어 있음/);
+  assert.match(describeCellDifference("a\r\nb", "a\nb"), /길이 3\/3/);
   console.log("worship journal Google Sheet publishing: merged purpose cells, amount read-back verification, separate totals and failure cleanup passed");
 }
 
