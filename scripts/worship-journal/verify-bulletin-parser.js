@@ -234,4 +234,44 @@ if (process.argv[2]) {
   assert.deepEqual(actual.service, expectedService);
   console.log("Attached 2026-09-13 HWP: all sermon and service fields match", JSON.stringify({ sermon: actual.sermon, service: actual.service }));
 }
-console.log("worship bulletin parser: PDF, HWP controls, date boundaries and September 13 regression passed");
+// 2026-11-22 PDF: pdfjs emits the Korean run first and the digits/brackets of the same
+// line as a second run; one Korean item even spans the gap a ")" fills ("화 는").
+// Lines must be rebuilt by position, not by stream order.
+{
+  const { joinLineItems, extractServiceFromPdfItems } = require(path.join(projectRoot, "lib", "worship-journal-pdf.ts"));
+  const { serviceDateLine } = require(path.join(projectRoot, "lib", "worship-journal.ts"));
+  const run = (pieces) => joinLineItems(pieces.map(([text, along, width]) => ({ text, along, width })), 6.7);
+  assert.equal(run([["추천 기간", 38, 25.5], ["주일", 90, 12], ["주일", 134, 12], ["오후", 151, 12], ["시", 169, 6],
+    ["-", 32, 3], [": 11/15(", 64, 26], [") ~ 11/29(", 102, 32], [")", 146, 2], ["5", 166, 3]]),
+  "- 추천 기간: 11/15(주일) ~ 11/29(주일) 오후 5시");
+  assert.equal(run([["- 11/24(", 32.3, 26.2], ["화 는 새가족 환영의 밤으로 인해 하루 쉬어 갑니다", 58.5, 139.4], [")", 64.2, 2.2], [".", 197.9, 2]]),
+    "- 11/24(화)는 새가족 환영의 밤으로 인해 하루 쉬어 갑니다.");
+
+  // 예배 섬김 table on a rotated page: header labels → columns, dates → row bands,
+  // wrapped cells joined ("가나다A"+"권사", "갑을병," + "정무기"). Names are fictional.
+  const item = (text, down, along, width, size = 5.6) => ({ text, down, along, width, size, page: 1 });
+  const table = [
+    item("예배 섬김", 455.6, 616.1, 37, 9.2),
+    ...[["대표", "기도", 646.2], ["헌금", "위원", 674], ["헌금", "기도", 703], ["안내", "뒷정리", 731], ["식당", "봉사", 763.6]]
+      .flatMap(([a, b, along]) => [item(a, 483.2, along, 11.9, 6.7), item(b, 491.8, along, 11.9, 6.7)]),
+    item("예배를", 479.6, 793.4, 15.7, 5.9), item("위한", 487.3, 796.1, 10.5, 5.9), item("기도회", 495, 793.4, 15.7, 5.9),
+    item("11/22", 515.6, 618, 15.7), item("가나다A", 510.8, 642.5, 19.2), item("권사", 520.8, 646.9, 10.3),
+    item("청년회", 515.8, 673.7, 16), item("1", 515.8, 670.1, 3.6), item("청년회", 515.8, 702.5, 16), item("1", 515.8, 698.9, 3.6),
+    item("라마네", 515.8, 727.9, 21.3), item("청년회", 515.8, 763.2, 16), item("1", 515.8, 759.6, 3.6), item("바사네", 515.8, 790.6, 21.4),
+    item("11/29", 544.2, 618, 15.7), item("아자차", 544.4, 644.4, 15.3), item("갑을병,", 539.4, 671.8, 16.4), item("정무기", 549.4, 670, 20),
+    item("카타파", 544.4, 700.7, 16), item("하나네", 544.4, 730.6, 16), item("두리네", 544.4, 758.8, 21.3), item("세나네", 544.4, 790.6, 21.4),
+    // A calendar elsewhere on the page repeats the date; it must not count as a table row.
+    item("11/22", 300, 120, 15.7)
+  ];
+  assert.deepEqual(extractServiceFromPdfItems(table, "2026-11-22", serviceDateLine), {
+    representativePrayer: "가나다A권사", offeringMembers: "1청년회", offeringPrayer: "1청년회",
+    guide: "라마네", cleanup: "라마네", mealService: "1청년회", prayerMeeting: "바사네"
+  });
+  assert.deepEqual(extractServiceFromPdfItems(table, "2026-11-29", serviceDateLine), {
+    representativePrayer: "아자차", offeringMembers: "갑을병, 정무기", offeringPrayer: "카타파",
+    guide: "하나네", cleanup: "하나네", mealService: "두리네", prayerMeeting: "세나네"
+  });
+  assert.equal(extractServiceFromPdfItems(table, "2026-12-06", serviceDateLine), null);
+}
+
+console.log("worship bulletin parser: PDF, HWP controls, date boundaries, September 13 and November 22 PDF layout regressions passed");

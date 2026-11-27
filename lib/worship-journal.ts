@@ -336,7 +336,7 @@ export function extractHwpParagraphs(buffer: Buffer) {
 
 // Dates in the service table are row boundaries, including the next week's row.
 // Do not infer a column/row from proximity when text extraction loses the layout.
-function serviceDateLine(line: string) {
+export function serviceDateLine(line: string) {
   const normalized = line.replace(/\s+/g, "").replace(/^(?:이번주|금주|다음주|차주)[:：]?/, "");
   const match = /^(?:(\d{4})[년./-])?(\d{1,2})[월./-](\d{1,2})(?:일|\.)?(?:\([일월화수목금토](?:요일|주일)?\)|\(주일\)|주일)?$/.exec(normalized);
   if (!match) return null;
@@ -526,6 +526,19 @@ export function parsePdfWorshipText(text: string, date: string) {
 }
 
 export async function parsePdfWorshipInfo(buffer: Buffer, date: string) {
+  // Position-based layout first (matches the HWP paragraphs); the old flat text
+  // extraction is only a fallback if pdfjs itself cannot load or read the file.
+  let layout: Awaited<ReturnType<typeof import("@/lib/worship-journal-pdf").pdfTextLayout>> | null = null;
+  const pdf = await import("@/lib/worship-journal-pdf");
+  try { layout = await pdf.pdfTextLayout(buffer); } catch (error) {
+    console.warn(`[worship-journal] PDF layout extraction failed; using flat text fallback: ${error instanceof Error ? error.message : error}`);
+    layout = null;
+  }
+  if (layout && layout.lines.join("").replace(/\s/g, "").length >= 10) {
+    const result = parsePdfWorshipText(layout.lines.join("\n"), date);
+    const tableService = pdf.extractServiceFromPdfItems(layout.items, date, serviceDateLine);
+    return tableService ? { ...result, service: tableService } : result;
+  }
   const pdfParse = eval("require")("pdf-parse") as (input: Buffer) => Promise<{ text?: string }>;
   const parsed = await pdfParse(buffer);
   return parsePdfWorshipText(parsed.text ?? "", date);
