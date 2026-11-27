@@ -46,7 +46,18 @@ export type WorshipService = {
 export type AttendanceSourceAudit = Omit<AttendanceSummary, "families"> & {
   excludedVisitorRows: number;
   excludedVisitorService4: number;
+  // Checked rows the family parser cannot count (no usable name or family), with sheet cells,
+  // so a count mismatch can point the user at the exact row to fix.
+  uncountedRows: Array<{ family: string; nameCell: string; checkedCells: string[]; reason: string }>;
 };
+
+const ATTENDANCE_KEY_OFFSET = { service13: [1, 2], service13Online: [3], service4: [4, 5], service4Online: [6], familyMeeting: [7] } as const;
+
+function sheetColumn(index: number) {
+  let label = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
+  return label;
+}
 
 export type WorshipExtraction = {
   format: "hwp" | "pdf";
@@ -213,10 +224,12 @@ export function auditJournalAttendanceCsv(csv: string): AttendanceSourceAudit {
     service4Online: 0,
     familyMeeting: 0,
     excludedVisitorRows: 0,
-    excludedVisitorService4: 0
+    excludedVisitorService4: 0,
+    uncountedRows: []
   };
 
-  for (const row of rows.slice(1)) {
+  for (const [rowOffset, row] of rows.slice(1).entries()) {
+    const sheetRow = rowOffset + 2; // header is row 1
     const familyLabels = starts.filter((column) => isFamilyLabel(row[column]));
     if (familyLabels.length >= 2) {
       starts.forEach((column, index) => {
@@ -245,6 +258,16 @@ export function auditJournalAttendanceCsv(csv: string): AttendanceSourceAudit {
       (Object.keys(attendance) as Array<keyof typeof attendance>).forEach((key) => {
         if (attendance[key]) result[key] += 1;
       });
+      const name = String(row[column] ?? "").trim();
+      if (!isName(name) || !activeFamilies[index]) {
+        result.uncountedRows.push({
+          family: activeFamilies[index] || "(가족 없음)",
+          nameCell: `${sheetColumn(column)}${sheetRow}`,
+          checkedCells: (Object.keys(ATTENDANCE_KEY_OFFSET) as Array<keyof typeof ATTENDANCE_KEY_OFFSET>)
+            .flatMap((key) => ATTENDANCE_KEY_OFFSET[key].filter((offset) => isChecked(row[column + offset])).map((offset) => `${sheetColumn(column + offset)}${sheetRow}`)),
+          reason: !name ? "이름 칸이 비어 있음" : isFamilyLabel(name) ? `이름 '${name}'이 가족 이름처럼 보임` : `이름 '${name}'을 사람 이름으로 읽지 못함`
+        });
+      }
     });
   }
   return result;
@@ -402,35 +425,25 @@ function extractService(paragraphs: string[], date: string): WorshipService {
   // Adjacent date headers/column-major extraction cannot prove whose values follow.
   // Keep the service fields empty so required-field validation blocks publishing.
   if (cells.length < 6) return empty;
-  const firstFamily = cells.findIndex((cell) => cell.replace(/\s+/g, "").endsWith("네"));
-  if (firstFamily >= 0 && cells.length - firstFamily >= 3) {
-    const dutyPeople = cells.slice(0, firstFamily);
-    const families = cells.slice(firstFamily);
-    const hasPrayerGroup = dutyPeople[1] && /^(?:\(\s*\d+\s*청\s*\)|청\(\s*\d+\s*\))$/.test(dutyPeople[1]);
-    const representativePrayer = hasPrayerGroup
-      ? `${dutyPeople[0]} (${dutyPeople[1].match(/\d+/)?.[0] ?? ""}청)`.replace("()", "").trim()
-      : (dutyPeople[0] ?? "");
-    const offeringStart = hasPrayerGroup ? 2 : 1;
-    return {
-      representativePrayer,
-      offeringMembers: dutyPeople.slice(offeringStart, -1).join(" ").replace(/,\s*/g, ", ").trim(),
-      offeringPrayer: dutyPeople.at(-1) ?? "",
-      guide: families[0] ?? "",
-      cleanup: families[0] ?? "",
-      mealService: families[1] ?? "",
-      prayerMeeting: families.slice(2).join(", ")
-    };
-  }
-  const prayer = cells[1]?.startsWith("(") ? `${cells[0]} ${cells[1]}` : (cells[0] ?? "");
-  const shift = cells[1]?.startsWith("(") ? 2 : 1;
+  // Columns: 대표기도 [(N청)] · 헌금위원 · 헌금기도 · 안내/뒷정리 · 식당봉사 · 기도회.
+  // Read them by position. Any column may hold a family ("○○네"), including
+  // 헌금기도, so a family name must not be treated as the start of the 안내 column.
+  // Only 헌금위원 can wrap onto extra lines, and a wrapped line ends with a comma.
+  const prayerGroup = cells[1]?.replace(/\s+/g, "").match(/^(?:\((\d+)청\)|청\((\d+)\))$/);
+  const representativePrayer = prayerGroup ? `${cells[0]} (${prayerGroup[1] ?? prayerGroup[2]}청)` : (cells[0] ?? "");
+  let index = prayerGroup ? 2 : 1;
+  const offeringMembers = [cells[index++] ?? ""];
+  while (index < cells.length && /,\s*$/.test(offeringMembers.at(-1) ?? "")) offeringMembers.push(cells[index++]);
+  const rest = cells.slice(index);
+  if (rest.length < 4) return empty;
   return {
-    representativePrayer: prayer,
-    offeringMembers: cells[shift] ?? "",
-    offeringPrayer: cells[shift + 1] ?? "",
-    guide: cells[shift + 2] ?? "",
-    cleanup: cells[shift + 2] ?? "",
-    mealService: cells[shift + 3] ?? "",
-    prayerMeeting: cells[shift + 4] ?? ""
+    representativePrayer,
+    offeringMembers: offeringMembers.join(" ").replace(/,\s*/g, ", ").trim(),
+    offeringPrayer: rest[0],
+    guide: rest[1],
+    cleanup: rest[1],
+    mealService: rest[2],
+    prayerMeeting: rest.slice(3).join(", ")
   };
 }
 
@@ -447,13 +460,20 @@ function extractAnnouncements(paragraphs: string[]) {
   if (start < 0) return [];
   const endOffset = paragraphs.slice(start + 1).findIndex((line) => compact(line).includes("미리미리광고") || /(?:20\d{2}\s*년?\s*)?\d{1,2}\s*[~-]\s*\d{1,2}\s*월?\s*일정/.test(line) || /^20\d{2}\s+\d{1,2}\s*[~-]\s*\d{1,2}$/.test(line));
   const section = paragraphs.slice(start + 1, endOffset >= 0 ? start + 1 + endOffset : start + 200);
-  const groups: Array<{ title: string; lines: string[] }> = [];
+  const groups: Array<{ title: string; lines: string[]; number: number }> = [];
   const pending: string[] = [];
   for (const line of section) {
     const cleanLine = line.trim();
     // Same character set as before; ordered so Tailwind does not read it as a CSS class.
     if (!cleanLine || /^[,!·•:-]+$/.test(cleanLine) || /^\d+\s*$/.test(cleanLine)) continue;
-    const match = cleanLine.match(/^\s*(\d{1,2})\s*[.)]\s*(?:\d+\.\s*)?(.*)/);
+    const match = cleanLine.match(/^\s*(\d{1,2})\s*([.)])\s*(?:\d+\.\s*)?(.*)/);
+    // "1) 정기연습" inside item 7 is a sub-step, not item 8. A ")" number starts a
+    // new item only when it continues the item numbering (previous item + 1).
+    const current = groups.at(-1);
+    if (match && match[2] === ")" && current && Number(match[1]) !== current.number + 1) {
+      current.lines.push(cleanLine);
+      continue;
+    }
     if (match) {
       let prefix = pending.splice(0).join(" ").trim();
       const previous = groups.at(-1);
@@ -464,9 +484,9 @@ function extractAnnouncements(paragraphs: string[]) {
           prefix = candidate;
         }
       }
-      const suffix = match[2].trim();
+      const suffix = match[3].trim();
       const title = /^\d{1,2}$/.test(suffix) && prefix ? `${suffix}${prefix}` : [suffix, prefix].filter(Boolean).join(" ");
-      groups.push({ title, lines: [] });
+      groups.push({ title, lines: [], number: Number(match[1]) });
     } else if (groups.length) {
       groups[groups.length - 1].lines.push(cleanLine);
     } else {

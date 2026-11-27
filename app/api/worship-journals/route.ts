@@ -55,7 +55,13 @@ function verifyAttendanceAudit(csv: string) {
   const keys = ["service13", "service13Online", "service4", "service4Online", "familyMeeting"] as const;
   const mismatch = keys.find((key) => attendance[key] !== audit[key]);
   if (mismatch) {
-    throw new Error(`출석 원본 교차검증 실패: ${mismatch} 집계값이 서로 다릅니다.`);
+    const label = { service13: "1~3부", service13Online: "1~3부 온라인", service4: "4부", service4Online: "4부 온라인", familyMeeting: "가족모임" }[mismatch];
+    const cells = audit.uncountedRows.slice(0, 5)
+      .map((row) => `${row.family} ${row.nameCell}(${row.reason}, 체크: ${row.checkedCells.join("·")})`).join(", ");
+    const more = audit.uncountedRows.length > 5 ? ` 외 ${audit.uncountedRows.length - 5}건` : "";
+    throw new Error(cells
+      ? `출석 원본 교차검증 실패: ${label} 인원이 서로 다릅니다. 이름 없이 체크된 행을 출석 시트에서 고쳐 주세요 — ${cells}${more}`
+      : `출석 원본 교차검증 실패: ${label} 집계값이 서로 다릅니다.`);
   }
   if (attendance.families.some((family) => family.family.replace(/\s+/g, "").includes("방문자"))) {
     throw new Error("출석 원본 교차검증 실패: 새가족 방문자가 가족별 집계에 포함되었습니다.");

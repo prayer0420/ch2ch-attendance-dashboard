@@ -41,4 +41,15 @@ assert.deepEqual(
   [audited.service13, audited.service13Online, audited.service4, audited.service4Online, audited.familyMeeting]
 );
 
-console.log("worship journal attendance: raw rows retained, visitors excluded, independent audit matched");
+assert.deepEqual(audited.uncountedRows, []);
+
+// A checkbox ticked on a row without a name: the parser cannot count it, the audit does,
+// and the audit must point at the exact cells so the user can fix the sheet.
+const blankName = [csv, row("", "", "", "", "", "", "", "TRUE", "", "", "", "", "", "", "", "")].join("\n");
+const blankParsed = parseJournalAttendanceCsv(blankName);
+const blankAudit = auditJournalAttendanceCsv(blankName);
+assert.equal(blankParsed.familyMeeting, 1);
+assert.equal(blankAudit.familyMeeting, 2);
+assert.deepEqual(blankAudit.uncountedRows, [{ family: "건우네", nameCell: "A5", checkedCells: ["H5"], reason: "이름 칸이 비어 있음" }]);
+
+console.log("worship journal attendance: raw rows retained, visitors excluded, independent audit matched, unnamed checked rows located");
