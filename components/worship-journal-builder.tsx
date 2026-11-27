@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpenCheck, CalendarDays, Check, ChevronRight, Download, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, ChevronDown, History, Link2, LoaderCircle, Plus, Save, SearchCheck, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenCheck, CalendarDays, Check, ChevronRight, Download, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, ChevronDown, History, Link2, LoaderCircle, Plus, RefreshCw, Save, SearchCheck, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
 import type { GraduateEntry, NewFamilyEntry, WorshipJournal, WorshipService } from "@/lib/worship-journal";
 import { isAccountingSourceReady } from "@/lib/worship-journal-accounting";
 import { fetchJson } from "@/lib/utils";
@@ -430,6 +430,15 @@ export function WorshipJournalBuilder() {
     } finally { actionLock.current = false; setBusyAction(null); }
   }
 
+  // Re-extract without reopening the collapsed setup form. A fresh extraction
+  // replaces the review editor's values, so the label says so.
+  const reextractButton = (
+    <button type="button" disabled={!canRun || busyAction !== null} onClick={() => run("preview")} className="mt-3 inline-flex items-center gap-2 rounded border border-ink/20 bg-white px-4 py-2 text-sm font-black text-ink transition hover:bg-paper disabled:cursor-not-allowed disabled:opacity-40">
+      {busyAction === "preview" ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+      {busyAction === "preview" ? "다시 읽는 중…" : "다시 추출 (편집한 내용은 초기화)"}
+    </button>
+  );
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     await run("preview");
@@ -532,7 +541,7 @@ export function WorshipJournalBuilder() {
 
           <button type="submit" disabled={!canRun || busyAction !== null} className="group relative flex min-h-16 items-center justify-center gap-3 overflow-hidden rounded bg-ink px-6 text-base font-black text-paper shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40"><span className="absolute inset-0 translate-x-[-110%] bg-gradient-to-r from-transparent via-white/10 to-transparent transition duration-700 group-hover:translate-x-[110%]" />{busyAction === "preview" ? <LoaderCircle size={20} className="animate-spin" /> : <SearchCheck size={20} />}{busyAction === "preview" ? "자료를 읽는 중…" : "1단계 · 추출 결과 검토"}</button>
         </form></details>
-        {error ? <section role="alert" className="rounded-xl border-2 border-brick/40 bg-brick/10 p-5 text-brick"><p className="text-lg font-black">제출을 완료하지 못했습니다</p><p className="mt-2 whitespace-pre-wrap text-sm font-bold leading-6">{error}</p><p className="mt-2 text-xs text-ink/55">이번 요청은 완료 처리되지 않았습니다. 아래 내용을 수정한 뒤 다시 제출할 수 있습니다.</p></section> : null}
+        {error ? <section role="alert" className="rounded-xl border-2 border-brick/40 bg-brick/10 p-5 text-brick"><p className="text-lg font-black">제출을 완료하지 못했습니다</p><p className="mt-2 whitespace-pre-wrap text-sm font-bold leading-6">{error}</p><p className="mt-2 text-xs text-ink/55">이번 요청은 완료 처리되지 않았습니다. 아래 내용을 수정한 뒤 다시 제출할 수 있습니다.</p>{preview ? reextractButton : null}</section> : null}
         {saved && selected?.outputSheet ? <section className="rounded-xl border-2 border-sea/40 bg-sea/10 p-5 shadow-lg" aria-live="polite">
           <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="flex items-center gap-2 text-xl font-black text-sea"><Check size={24} /> 예배일지 생성 완료</p><p className="mt-2 text-sm font-bold">{displayDate(selected.date)} · Google Sheet <strong>{selected.outputSheet.sheetTitle}</strong> 탭</p></div><a className="flex items-center gap-2 rounded bg-sea px-4 py-3 text-sm font-black text-white" href={selected.outputSheet.url} target="_blank" rel="noreferrer">생성된 탭 열기 <ExternalLink size={16} /></a></div>
           <div className="mt-4 grid gap-2 text-sm sm:grid-cols-3"><p className="rounded bg-white/70 p-3"><strong>출석</strong><br />1~3부 {selected.attendance.service13} · 4부 {selected.attendance.service4} · 가족모임 {selected.attendance.familyMeeting}</p><p className="rounded bg-white/70 p-3"><strong>회계</strong><br />총 {selected.accounting?.total.toLocaleString("ko-KR") ?? 0}원 · 감사 {selected.accounting?.thanksgiving.length ?? 0}건</p><p className="rounded bg-white/70 p-3"><strong>저장 후 재검증</strong><br />{selected.outputSheet.verification?.checkedCells ?? 0}개 셀 일치 확인</p></div>
@@ -547,7 +556,7 @@ export function WorshipJournalBuilder() {
           {exportNotice ? <p className="mt-3 rounded bg-paper/70 px-3 py-2 text-xs font-bold text-sea" aria-live="polite">{exportNotice}</p> : null}
         </section><BandPublishCard content={worshipJournalBandText(selected)} imageBusy={exportBusy !== null || !selected.outputSheet} onPrepareImage={async () => { const saved = await exportJournal("png"); if (!saved) throw new Error("시트 PNG를 저장하지 못했습니다. 위 내보내기 안내를 확인해 주세요."); }} /></div> : null}
         {preview ? <div className="grid gap-4">
-          {previewSignature !== currentSignature ? <div className="rounded border border-brass/40 bg-brass/10 p-4 text-sm font-bold">입력값이 변경되었습니다. 다시 분석한 뒤 생성해 주세요.</div> : null}
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded border p-4 text-sm font-bold ${previewSignature !== currentSignature ? "border-brass/40 bg-brass/10" : "border-line bg-white"}`}><span>{previewSignature !== currentSignature ? "입력값이 변경되었습니다. 다시 추출한 뒤 제출해 주세요." : "자료를 바꿨거나 추출 결과가 이상하면 다시 추출할 수 있습니다."}</span>{reextractButton}</div>
           <div className="grid min-w-0 items-start gap-5 2xl:grid-cols-[minmax(360px,0.85fr)_minmax(580px,1.15fr)]"><WorshipJournalSources pdfUrl={bulletinPreviewUrl} bulletinName={bulletin?.name} evidence={preview.extraction?.evidenceLines} accountingFile={accountingSourceType === "excel" ? accountingFile : null} accountingUrl={accountingSheetUrl} attendanceUrl={attendanceSheetUrl} attendanceTab={attendanceSheetTab} accountingTab={preview.accounting?.sheetTab} /><WorshipJournalReviewEditor journal={preview} onChange={setPreview} /></div>
           {validation ? <section className={`rounded-xl border-2 p-4 ${validation.ok ? "border-sea/35 bg-sea/5" : "border-brick/35 bg-brick/5"}`}><div className="flex items-center justify-between gap-3"><h3 className="font-display text-lg font-black">제출 전 최종 검증</h3><strong className={validation.ok ? "text-sea" : "text-brick"}>{validation.passed}/{validation.total} 통과</strong></div><div className="mt-3 grid gap-2 sm:grid-cols-2">{validation.checks.map((check) => <div key={check.id} className="rounded border border-line bg-white p-3 text-xs"><p className={`flex items-center gap-2 font-black ${check.ok ? "text-sea" : "text-brick"}`}><Check size={14} /> {check.label}</p><p className="mt-1 leading-5 text-ink/55">{check.detail}</p></div>)}</div></section> : null}
           <button type="button" disabled={previewSignature !== currentSignature || !reviewDigest || !validation?.ok || busyAction !== null} onClick={() => run("publish")} className="sticky bottom-4 z-20 flex min-h-16 items-center justify-center gap-3 rounded-xl bg-sea px-6 text-base font-black text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40">{busyAction === "publish" ? <LoaderCircle size={20} className="animate-spin" /> : <Save size={20} />}{busyAction === "publish" ? "4단계 검증 · 원본 재조회 · 생성 결과 대조 중…" : validation?.ok ? `최종 제출 · 검증 ${validation.passed}/${validation.total} 통과` : "최종 검증 항목을 먼저 수정해 주세요"}</button>

@@ -127,6 +127,43 @@ assert.deepEqual(september13.service, expectedService);
 assert.equal(parsePdfWorshipText(september13Lines.join("\n"), "2026-09-01").service.guide, "", "9/1 must not match 9/13");
 assert.equal(parsePdfWorshipText(september13Lines.join("\n"), "2026-09-20").service.offeringMembers, "김종인, 이필홍");
 
+// 2026-11-15 bulletin: 헌금기도 is a family ("종인이네"), so the first "~네" cell
+// is not the 안내 column. Columns must be read by position.
+const november15Lines = [
+  "예배 섬김", "대표", "기도", "헌금 위원", "헌금", "기도", "안내", "뒷정리", "식당", "봉사", "예배를", "위한", "기도회",
+  "11/15", "김단비B", "(1청)", "이정인, 김건우", "종인이네", "희원이네", "에스더네", "재원이네",
+  "11/22", "이혜경A권사", "1청년회", "1청년회", "정인이네", "1청년회", "희원이네"
+];
+assert.deepEqual(parsePdfWorshipText(november15Lines.join("\n"), "2026-11-15").service, {
+  representativePrayer: "김단비B (1청)", offeringMembers: "이정인, 김건우", offeringPrayer: "종인이네",
+  guide: "희원이네", cleanup: "희원이네", mealService: "에스더네", prayerMeeting: "재원이네"
+});
+assert.deepEqual(parsePdfWorshipText(november15Lines.join("\n"), "2026-11-22").service, {
+  representativePrayer: "이혜경A권사", offeringMembers: "1청년회", offeringPrayer: "1청년회",
+  guide: "정인이네", cleanup: "정인이네", mealService: "1청년회", prayerMeeting: "희원이네"
+});
+
+// 2026-11-15 bulletin: "1) 정기연습" and "2) 최종연습" are sub-steps of item 7,
+// not new items. "8." must still start a new item.
+const november15Ads = parsePdfWorshipText([
+  "광고",
+  "7. 2026년 글로리아 찬양대 성탄절 칸타타 참여자 모집",
+  "- 일시: 12월 20일(주일) 오후 7시 저녁예배",
+  "- 연습 일정",
+  "1) 정기연습: 매주 주일 오후 1:30~2:00 / 본당 2층 소망홀",
+  "2) 최종연습: 12/19(토) 오후 5시 / 하사랑홀(본당)",
+  "- 모집 기한: 11월 22일 주일",
+  "8. 2027년 QT 교재 정기구독 신청",
+  "2027년 <복 있는 사람> 1년 구독 신청받습니다.",
+  "9. 코람데오 기도회",
+  "수요일 코람데오 기도회가 있습니다."
+].join("\n"), "2026-11-15").announcements;
+assert.deepEqual(november15Ads, [
+  "2026년 글로리아 찬양대 성탄절 칸타타 참여자 모집\n- 일시: 12월 20일(주일) 오후 7시 저녁예배\n- 연습 일정\n1) 정기연습: 매주 주일 오후 1:30~2:00 / 본당 2층 소망홀\n2) 최종연습: 12/19(토) 오후 5시 / 하사랑홀(본당)\n- 모집 기한: 11월 22일 주일",
+  "2027년 QT 교재 정기구독 신청\n2027년 <복 있는 사람> 1년 구독 신청받습니다.",
+  "코람데오 기도회\n수요일 코람데오 기도회가 있습니다."
+]);
+
 const currentDuties = ["현재대표", "현재헌금위원", "현재헌금기도", "현재안내네", "현재식당네", "현재기도네"];
 const nextDuties = ["다음대표", "다음헌금위원", "다음헌금기도", "다음안내네", "다음식당네", "다음기도네"];
 const expectedCurrent = {
