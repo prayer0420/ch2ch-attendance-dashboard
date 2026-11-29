@@ -510,8 +510,15 @@ export function RunCreateForm() {
                 <p className="font-black text-brick">
                   {form.operation === "clear_web_attendance"
                     ? `정말 ${weekText} 웹교적 출석을 전체 해제할까요?`
-                    : `정말 ${weekText} 출석체크를 CH2CH 교적부에 실제 저장할까요? (${manualRows.length}명)`}
+                    : `정말 ${weekText} 출석체크를 CH2CH 교적부에 실제 저장할까요?`}
                 </p>
+                {form.operation !== "clear_web_attendance" ? (
+                  // All rows are sent on purpose: unchecked people get stale CH2CH checks cleared.
+                  <p className="text-xs font-bold leading-5 text-ink/70">
+                    체크: 주일 {effectiveTotals.sunday}명 · 부서 {effectiveTotals.department}명<br />
+                    나머지는 CH2CH에 남은 체크가 있으면 해제해 시트와 똑같이 맞춥니다. (전체 {manualRows.length}명 대조)
+                  </p>
+                ) : null}
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={submit} className="focus-ring rounded bg-brick px-3 py-2 font-black text-white">{form.operation === "clear_web_attendance" ? "네, 전체 해제" : "네, 실제 저장"}</button>
                   <button type="button" onClick={() => setConfirming(false)} className="focus-ring rounded border border-line bg-white px-3 py-2 font-bold">취소</button>
