@@ -126,6 +126,9 @@ export function RunCreateForm() {
   const [familySearch, setFamilySearch] = useState("");
   const [showTargetsOnly, setShowTargetsOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // In-page confirmation: window.confirm is silently answered "cancel" in some
+  // embedded browsers (e.g. app panes), which made the start button do nothing.
+  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     const currentSunday = mostRecentSunday();
@@ -327,7 +330,7 @@ export function RunCreateForm() {
     };
   }
 
-  async function submit() {
+  function requestSubmit() {
     setError(null);
 
     if (form.operation === "attendance_sync" && !sourcePeople.length) {
@@ -340,9 +343,12 @@ export function RunCreateForm() {
       return;
     }
 
-    const confirmed = window.confirm(`정말 ${weekText} 출석체크를 CH2CH 교적부에 실제 저장할까요?`);
-    if (!confirmed) return;
+    setConfirming(true);
+  }
 
+  async function submit() {
+    setConfirming(false);
+    setError(null);
     setIsSubmitting(true);
     try {
       const request = createRunBody();
@@ -493,12 +499,26 @@ export function RunCreateForm() {
             <button
               type="button"
               className="focus-ring inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2 font-bold text-paper disabled:opacity-60"
-              disabled={isSubmitting || isLoadingSource}
-              onClick={submit}
+              disabled={isSubmitting || isLoadingSource || confirming}
+              onClick={requestSubmit}
             >
               {form.operation === "clear_web_attendance" ? <XCircle size={17} /> : <Play size={17} />}
-              {form.operation === "clear_web_attendance" ? "웹교적 주차 전체 해제 시작" : "실제 출석체크 시작"}
+              {isSubmitting ? "실행 요청 중…" : form.operation === "clear_web_attendance" ? "웹교적 주차 전체 해제 시작" : "실제 출석체크 시작"}
             </button>
+            {confirming ? (
+              <div role="alertdialog" aria-label="실제 저장 확인" className="grid gap-3 rounded border-2 border-brick/40 bg-brick/10 p-3 text-sm">
+                <p className="font-black text-brick">
+                  {form.operation === "clear_web_attendance"
+                    ? `정말 ${weekText} 웹교적 출석을 전체 해제할까요?`
+                    : `정말 ${weekText} 출석체크를 CH2CH 교적부에 실제 저장할까요? (${manualRows.length}명)`}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={submit} className="focus-ring rounded bg-brick px-3 py-2 font-black text-white">{form.operation === "clear_web_attendance" ? "네, 전체 해제" : "네, 실제 저장"}</button>
+                  <button type="button" onClick={() => setConfirming(false)} className="focus-ring rounded border border-line bg-white px-3 py-2 font-bold">취소</button>
+                </div>
+              </div>
+            ) : null}
+            {error ? <div className="rounded border border-brick/30 bg-brick/10 p-3 text-sm font-bold text-brick">{error}</div> : null}
           </div>
 
           <p className="mt-4 text-xs leading-5 text-ink/60">

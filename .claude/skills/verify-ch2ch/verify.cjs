@@ -161,7 +161,9 @@ async function withBrowser(s, fn, { args = [], prepare } = {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ko-KR' });
     if (prepare) await prepare(context);
     const page = await context.newPage();
-    page.on('dialog', (d) => d.accept()); // the "실제 저장할까요?" confirm; isolated instance, no Runner
+    // Browser popups are dismissed, as embedded panes do: the app must confirm in-page.
+    page.on('dialog', (d) => { fs.appendFileSync(evidencePath(s, 'browser-dialogs.log'), `${d.type()}: ${d.message()}
+`); d.dismiss(); });
     await fn(page);
   } finally { await browser.close(); }
 }
@@ -208,6 +210,11 @@ const JOURNEYS = {
     await page.getByText('검증가족').first().waitFor({ timeout: 20000 });
     await page.screenshot({ path: evidencePath(s, 'attendance-1-families-loaded.png'), fullPage: true });
     await page.getByRole('button', { name: '실제 출석체크 시작' }).click();
+    // In-page confirmation (window.confirm is silently cancelled in some embedded browsers).
+    const confirmBox = page.getByRole('alertdialog', { name: '실제 저장 확인' });
+    await confirmBox.waitFor({ timeout: 5000 });
+    await page.screenshot({ path: evidencePath(s, 'attendance-1b-confirm.png'), fullPage: true });
+    await confirmBox.getByRole('button', { name: '네, 실제 저장' }).click();
     await page.waitForURL((u) => /^\/runs\/[^/]+$/.test(u.pathname) && u.pathname !== '/runs/new', { timeout: 20000 });
     const runId = new URL(page.url()).pathname.split('/').pop();
     await page.getByText('대기 중').first().waitFor({ timeout: 15000 });
