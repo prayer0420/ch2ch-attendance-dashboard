@@ -8,9 +8,12 @@ export type MemberSearchResult = {
   birthDate: string;
   affiliation: string;
   ch2chId: string;
+  /** "남" | "여" | "" — read from the CH2CH person page; the results table has no gender column. */
+  gender?: string;
 };
 
-type RawMemberSearchResult = Omit<MemberSearchResult, "id">;
+type RawMemberSearchResult = Omit<MemberSearchResult, "id" | "gender">;
+const genderCache = new Map<string, string>();
 type SearchTarget = Page | Frame;
 type SearchSession = {
   browser: Browser;
@@ -438,6 +441,24 @@ async function waitForResults(page: Page, name: string) {
   return results;
 }
 
+/** Read 성별 from each result's CH2CH person page (same logged-in session, read-only GET). */
+async function addGenders(current: SearchSession, results: MemberSearchResult[]) {
+  const origin = new URL(process.env.CH2CH_URL || "https://ch2ch.or.kr/login.asp").origin;
+  const pending = results.filter((result) => result.ch2chId && !genderCache.has(result.ch2chId)).slice(0, 15);
+  for (let index = 0; index < pending.length; index += 4) {
+    await Promise.all(pending.slice(index, index + 4).map(async (result) => {
+      try {
+        const response = await current.context.request.get(`${origin}/Person/Person.asp?id=${encodeURIComponent(result.ch2chId)}`, { timeout: 8000 });
+        const text = (await response.text()).replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+        genderCache.set(result.ch2chId, text.match(/성별\s*(남|여)/)?.[1] ?? "");
+      } catch {
+        // Gender is a convenience; the search result stays usable without it.
+      }
+    }));
+  }
+  return results.map((result) => ({ ...result, gender: genderCache.get(result.ch2chId) ?? "" }));
+}
+
 async function performSearch(current: SearchSession, name: string) {
   await ensureSearchPage(current, name);
   let results: MemberSearchResult[] = [];
@@ -471,7 +492,8 @@ async function screenshotResultRow(page: Page, query: string, target: MemberSear
         const targetId = target.ch2chId || "";
         document.querySelectorAll("[data-codex-member-proof]").forEach((element) => element.removeAttribute("data-codex-member-proof"));
 
-        let best: { row: HTMLElement; score: number } | null = null;
+        document.getElementById("codex-member-proof")?.remove();
+        let best: { row: HTMLElement; score: number; header: HTMLElement; table: HTMLTableElement } | null = null;
         for (const table of document.querySelectorAll("table")) {
           const tableRows = Array.from(table.querySelectorAll("tr"));
           const headerIndex = tableRows.findIndex((row) => {
@@ -479,6 +501,7 @@ async function screenshotResultRow(page: Page, query: string, target: MemberSear
             return text.includes("이름") && hasAny(text, ["생년월일", "생일"]) && hasAny(text, ["휴대폰", "전화"]);
           });
           if (headerIndex < 0) continue;
+          const headerRow = tableRows[headerIndex] as HTMLElement;
           for (const row of tableRows.slice(headerIndex + 1)) {
             const text = clean((row as HTMLElement).innerText || row.textContent || "");
             const compact = normalizeText(text);
@@ -491,15 +514,35 @@ async function screenshotResultRow(page: Page, query: string, target: MemberSear
             for (const part of target.affiliation.split("/").map((value) => normalizeText(value))) {
               if (part && compact.includes(part)) score += 1;
             }
-            if (!best || score > best.score) best = { row: row as HTMLElement, score };
+            if (!best || score > best.score) best = { row: row as HTMLElement, score, header: headerRow, table: table as HTMLTableElement };
           }
         }
         if (!best) return false;
         best.row.setAttribute("data-codex-member-proof", "1");
         best.row.scrollIntoView({ block: "center", inline: "nearest" });
+        // A lone row has no column names. Show the header row + the selected row together in
+        // a temporary copy of the table (same CSS classes), screenshot it, then remove it.
+        const proofTable = best.table.cloneNode(false) as HTMLTableElement;
+        proofTable.appendChild(best.header.cloneNode(true));
+        proofTable.appendChild(best.row.cloneNode(true));
+        const wrapper = document.createElement("div");
+        wrapper.id = "codex-member-proof";
+        wrapper.style.cssText = `position:fixed;left:0;top:0;z-index:2147483647;background:#fff;padding:8px;width:${Math.ceil(best.table.getBoundingClientRect().width) + 16}px;`;
+        proofTable.style.width = "100%";
+        wrapper.appendChild(proofTable);
+        document.body.appendChild(wrapper);
         return true;
       }, { normalizedQuery, target });
       if (!marked) continue;
+      const proof = context.locator("#codex-member-proof");
+      if ((await proof.count()) === 1) {
+        try {
+          const image = await proof.screenshot({ type: "png" });
+          return `data:image/png;base64,${image.toString("base64")}`;
+        } finally {
+          await context.evaluate(() => document.getElementById("codex-member-proof")?.remove()).catch(() => undefined);
+        }
+      }
       const locator = context.locator('tr[data-codex-member-proof="1"]');
       if ((await locator.count()) !== 1) continue;
       const image = await locator.screenshot({ type: "png" });
@@ -533,7 +576,8 @@ export async function searchCh2chMembers(name: string) {
   await previous;
   try {
     const data = await searchDirect(name);
-    return { data, connected: getCh2chConnectionStatus().connected };
+    const withGender = session ? await addGenders(session, data) : data;
+    return { data: withGender, connected: getCh2chConnectionStatus().connected };
   } finally {
     release();
   }
@@ -550,9 +594,10 @@ export async function captureCh2chMemberEvidence(query: string, memberId: string
     const member = data.find((result) => result.id === memberId) || (selectedMember?.id === memberId ? selectedMember : undefined);
     if (!member) throw new Error("선택한 교인을 CH2CH 검색 결과에서 다시 찾지 못했습니다.");
     const image = await screenshotResultRow(current.page, query, member);
+    const [withGender] = await addGenders(current, [member]);
     return {
       image,
-      member,
+      member: withGender,
       capturedAt: new Date().toISOString(),
       connected: getCh2chConnectionStatus().connected
     };

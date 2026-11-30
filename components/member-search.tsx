@@ -21,9 +21,11 @@ type Member = {
   birthDate: string;
   affiliation: string;
   ch2chId: string;
+  gender?: string;
 };
 
 type VisibleFields = {
+  gender: boolean;
   phone: boolean;
   birthDate: boolean;
   affiliation: boolean;
@@ -36,6 +38,7 @@ type Proof = {
 };
 
 const fieldLabels: Array<{ key: keyof VisibleFields; label: string }> = [
+  { key: "gender", label: "성별" },
   { key: "phone", label: "전화번호" },
   { key: "birthDate", label: "생년월일" },
   { key: "affiliation", label: "소속" }
@@ -49,7 +52,7 @@ export function MemberSearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
-  const [visibleFields, setVisibleFields] = useState<VisibleFields>({ phone: true, birthDate: true, affiliation: true });
+  const [visibleFields, setVisibleFields] = useState<VisibleFields>({ gender: true, phone: true, birthDate: true, affiliation: true });
   const [activeTab, setActiveTab] = useState<"results" | "proof">("results");
   const [proof, setProof] = useState<Proof | null>(null);
   const [proofLoadingId, setProofLoadingId] = useState<string | null>(null);
@@ -180,7 +183,7 @@ export function MemberSearch() {
           </button>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-5 min-w-0">
           {activeTab === "results" ? (
             loading ? (
               <div className="grid min-h-52 place-items-center text-sm font-bold text-ink/55">
@@ -213,6 +216,12 @@ export function MemberSearch() {
                       </button>
                     </div>
                     <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {visibleFields.gender ? (
+                        <div className="flex items-center gap-3">
+                          <UserRound size={17} className="shrink-0 text-ink/55" />
+                          <div><dt className="text-xs font-bold text-ink/50">성별</dt><dd className="mt-0.5 font-black">{member.gender || "-"}</dd></div>
+                        </div>
+                      ) : null}
                       {visibleFields.phone ? (
                         <div className="flex items-center gap-3">
                           <Phone size={17} className="shrink-0 text-moss" />
@@ -241,26 +250,51 @@ export function MemberSearch() {
               <div className="min-h-52 border-t border-line" />
             )
           ) : (
-            <div className="grid gap-3">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+              {results.length ? (
+                <div className="grid gap-2">
+                  <p className="text-xs font-bold text-ink/55">확인할 사람의 `화면 보기`를 누르면 CH2CH 검색 결과(머리글 + 해당 줄)를 바로 캡처합니다.</p>
+                  {results.map((member) => (
+                    <div key={member.id} className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-sm ${proof?.member.id === member.id ? "border-sea bg-sea/5" : "border-line bg-white"}`}>
+                      <span className="min-w-0 font-bold">
+                        <strong className="font-black">{member.name}</strong>
+                        <span className="ml-2 text-ink/60">{[member.gender, member.birthDate, member.affiliation].filter((value) => value && value !== "-").join(" · ")}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openProof(member)}
+                        disabled={Boolean(proofLoadingId)}
+                        className="focus-ring inline-flex items-center gap-2 rounded border border-sea/35 bg-sea/10 px-3 py-1.5 text-xs font-black text-sea transition hover:bg-sea hover:text-white disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {proofLoadingId === member.id ? <LoaderCircle size={15} className="animate-spin" /> : <Camera size={15} />}
+                        화면 보기
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {proofLoadingId ? (
                 <div className="grid min-h-52 place-items-center rounded border border-line bg-white text-sm font-bold text-ink/55">
                   <span className="inline-flex items-center gap-2"><LoaderCircle size={18} className="animate-spin" />CH2CH 화면 캡처 중</span>
                 </div>
               ) : proof ? (
-                <article className="rounded border border-line bg-white p-4">
+                <article className="min-w-0 rounded border border-line bg-white p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
                     <div>
                       <h2 className="text-lg font-black">{proof.member.name}</h2>
                       <p className="mt-1 text-xs font-bold text-ink/50">{new Date(proof.capturedAt).toLocaleString("ko-KR")}</p>
                     </div>
-                    <Badge tone="good">화면 확인</Badge>
+                    <Badge tone="good">화면 확인{proof.member.gender ? ` · ${proof.member.gender}` : ""}</Badge>
                   </div>
-                  <img src={proof.image} alt={`${proof.member.name} CH2CH 검색 결과 화면`} className="max-h-[560px] w-full rounded border border-line object-contain" />
+                  {/* Natural size with horizontal scroll: shrinking a wide table row made it unreadable. */}
+                  <div className="max-w-full overflow-x-auto rounded border border-line">
+                    <img src={proof.image} alt={`${proof.member.name} CH2CH 검색 결과 화면`} className="block h-auto max-w-none" />
+                  </div>
                 </article>
               ) : proofError ? (
                 <div className="rounded border border-brick/30 bg-brick/10 p-4 text-sm font-bold text-brick">{proofError}</div>
               ) : (
-                <EmptyState>검색 결과에서 `CH2CH 화면 보기`를 누르면 실제 결과 화면이 여기에 표시됩니다.</EmptyState>
+                results.length ? null : <EmptyState>먼저 이름을 검색하면, 여기에서 사람별 `화면 보기`로 CH2CH 화면을 바로 캡처할 수 있습니다.</EmptyState>
               )}
             </div>
           )}
